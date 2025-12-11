@@ -23,7 +23,7 @@ if not st.session_state.layout_generato:
     with col1:
         num_studenti = st.number_input("Numero totale di studenti", min_value=1, value=25, step=1)
         primafila_input = st.text_input(
-            "Numeri di registro studenti in prima fila (separati da virgola)",
+            "Numero(i) di registro studenti in prima fila (separati da virgola)",
             placeholder="Es: 3, 7, 12, 18"
         )
 
