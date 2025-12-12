@@ -23,13 +23,13 @@ if not st.session_state.layout_generato:
     with col1:
         num_studenti = st.number_input("Numero totale di studenti", min_value=1, value=25, step=1)
         primafila_input = st.text_input(
-            "Numero(i) di registro studenti in prima fila (separati da virgola)",
+            "Numeri di registro studenti in prima fila (separati da virgola)",
             placeholder="Es: 3, 7, 12, 18"
         )
 
     with col2:
-        num_file = st.number_input("Numero di colonne", min_value=1, value=5, step=1)
-        num_righe = st.number_input("Numero di file", min_value=1, value=5, step=1)
+        num_file = st.number_input("Numero di file (colonne)", min_value=1, value=5, step=1)
+        num_righe = st.number_input("Numero di righe", min_value=1, value=5, step=1)
 
     if st.button("▶️ Genera Layout Aula", type="primary", use_container_width=True):
         # Parse prima fila
@@ -254,8 +254,8 @@ else:
     st.markdown("### 📖 Legenda:")
     col1, col2, col3 = st.columns(3)
     with col1:
-        st.markdown("🔵 **Blu** = Studenti con obbligo prima fila")
+        st.markdown("🔵 **Blu** = Studenti obbligatori in prima fila")
     with col2:
-        st.markdown("🟢 **Verde** = Studenti senza obbligo di prima fila")
+        st.markdown("🟢 **Verde** = Studenti normali")
     with col3:
         st.markdown("🟡 **Giallo (V)** = Banco vuoto")
