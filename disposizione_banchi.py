@@ -219,21 +219,21 @@ else:
                     border_color = '#f59e0b'
 
                 html_output += f"""
-                    <div style='width: 60px; height: 60px; 
+                    <div style='width: 50px; height: 50px; 
                                 background-color: {bg_color}; 
-                                border: 3px solid {border_color}; 
-                                border-radius: 8px; 
+                                border: 2px solid {border_color}; 
+                                border-radius: 6px; 
                                 display: flex; 
                                 align-items: center; 
                                 justify-content: center; 
                                 font-weight: bold; 
-                                font-size: 18px;
+                                font-size: 16px;
                                 box-shadow: 0 2px 4px rgba(0,0,0,0.1);'>
                         {value}
                     </div>
                 """
             else:
-                html_output += "<div style='width: 60px; height: 60px;'></div>"
+                html_output += "<div style='width: 50px; height: 50px;'></div>"
         html_output += "</div>"
 
     html_output += "</div></div>"
