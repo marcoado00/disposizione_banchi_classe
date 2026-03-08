@@ -1,6 +1,6 @@
 import streamlit as st
 import random
-import pandas as pd
+from desk_editor import desk_editor
 
 st.set_page_config(page_title="Generatore Disposizione Banchi", page_icon="🏫", layout="wide")
 
@@ -11,8 +11,61 @@ st.markdown("---")
 # Inizializza session state
 if 'layout_generato' not in st.session_state:
     st.session_state.layout_generato = False
-if 'seating' not in st.session_state:
-    st.session_state.seating = []
+if 'desks' not in st.session_state:
+    st.session_state.desks = []
+
+
+def genera_assegnazione(desks, num_studenti, primafila_studenti):
+    """
+    Assegna studenti ai banchi in modo casuale.
+    Mantiene le posizioni dei banchi, cambia solo le etichette.
+    Gli studenti obbligatori in prima fila vanno ai banchi con is_front_row=True.
+    """
+    # Conta banchi front_row e non
+    front_desks = [d for d in desks if d['is_front_row']]
+    other_desks = [d for d in desks if not d['is_front_row']]
+
+    # Crea lista studenti
+    tutti_studenti = [str(i) for i in range(1, num_studenti + 1)]
+    studenti_rimanenti = [s for s in tutti_studenti if s not in primafila_studenti]
+    random.shuffle(studenti_rimanenti)
+
+    # Prepara prima fila
+    primafila_shuffled = primafila_studenti.copy()
+    random.shuffle(primafila_shuffled)
+
+    # Riempi i banchi di prima fila
+    posti_prima_fila = len(front_desks)
+    studenti_da_aggiungere = posti_prima_fila - len(primafila_shuffled)
+
+    if studenti_da_aggiungere > 0 and len(studenti_rimanenti) > 0:
+        extra = studenti_rimanenti[:studenti_da_aggiungere]
+        primafila_completa = primafila_shuffled + extra
+        random.shuffle(primafila_completa)
+        studenti_rimanenti = studenti_rimanenti[studenti_da_aggiungere:]
+    else:
+        primafila_completa = primafila_shuffled
+
+    # Assegna etichette ai banchi di prima fila
+    for i, desk in enumerate(front_desks):
+        if i < len(primafila_completa):
+            desk['label'] = primafila_completa[i]
+            desk['color_type'] = 'front_row'
+        else:
+            desk['label'] = 'V'
+            desk['color_type'] = 'empty'
+
+    # Assegna etichette agli altri banchi
+    for i, desk in enumerate(other_desks):
+        if i < len(studenti_rimanenti):
+            desk['label'] = studenti_rimanenti[i]
+            desk['color_type'] = 'normal'
+        else:
+            desk['label'] = 'V'
+            desk['color_type'] = 'empty'
+
+    return desks
+
 
 # Fase 1: Input parametri
 if not st.session_state.layout_generato:
@@ -43,65 +96,35 @@ if not st.session_state.layout_generato:
             st.error(
                 f"❌ Errore: ci sono {len(primafila_studenti)} studenti da mettere in prima fila ma solo {num_file} banchi disponibili in prima fila")
         else:
-            # Crea layout vuoto
-            layout = []
-            for r in range(num_righe * 2 - 1):
-                row = []
-                for c in range(num_file * 2 - 1):
-                    if r % 2 == 0 and c % 2 == 0:
-                        row.append({'type': 'desk', 'value': None})
-                    else:
-                        row.append({'type': 'space', 'value': None})
-                layout.append(row)
+            # Genera posizioni iniziali dei banchi come griglia
+            # Usiamo percentuali (5% - 95%) con margini per evitare overflow
+            desks = []
+            desk_id = 0
+            margin = 8  # margine percentuale dai bordi
+            usable_w = 100 - 2 * margin
+            usable_h = 80 - margin  # lascia spazio per la lavagna in basso
 
-            # ASSEGNAZIONE IMMEDIATA
-            # Crea lista di tutti i numeri di registro
-            tutti_studenti = [str(i) for i in range(1, num_studenti + 1)]
+            for r in range(num_righe):
+                for c in range(num_file):
+                    x_pct = margin + (c / max(num_file - 1, 1)) * usable_w if num_file > 1 else 50
+                    # y invertita: riga 0 (prima fila) va in basso (y alto), ultima riga va in alto (y basso)
+                    y_pct = margin + ((num_righe - 1 - r) / max(num_righe - 1, 1)) * usable_h if num_righe > 1 else 40
+                    is_front_row = (r == 0)  # riga 0 = prima fila (vicina alla lavagna)
 
-            # Rimuovi gli studenti di prima fila dalla lista generale
-            studenti_rimanenti = [s for s in tutti_studenti if s not in primafila_studenti]
+                    desks.append({
+                        'id': desk_id,
+                        'x_pct': round(x_pct, 2),
+                        'y_pct': round(y_pct, 2),
+                        'label': '',
+                        'color_type': 'normal',
+                        'is_front_row': is_front_row
+                    })
+                    desk_id += 1
 
-            # Shuffle studenti rimanenti
-            random.shuffle(studenti_rimanenti)
+            # Assegna studenti
+            desks = genera_assegnazione(desks, num_studenti, primafila_studenti)
 
-            # Assegna prima fila: mescola studenti obbligatori
-            primafila_shuffled = primafila_studenti.copy()
-            random.shuffle(primafila_shuffled)
-
-            # Aggiungi studenti normali per riempire la prima fila
-            posti_prima_fila = num_file
-            studenti_da_aggiungere = posti_prima_fila - len(primafila_shuffled)
-
-            if studenti_da_aggiungere > 0 and len(studenti_rimanenti) > 0:
-                # Prendi studenti dalla lista rimanenti per riempire la prima fila
-                extra_prima_fila = studenti_rimanenti[:studenti_da_aggiungere]
-                primafila_completa = primafila_shuffled + extra_prima_fila
-                random.shuffle(primafila_completa)
-                # Rimuovi questi studenti dalla lista rimanenti
-                studenti_rimanenti = studenti_rimanenti[studenti_da_aggiungere:]
-            else:
-                primafila_completa = primafila_shuffled
-
-            # Assegna prima fila
-            primafila_index = 0
-            for c in range(0, num_file * 2 - 1, 2):
-                if primafila_index < len(primafila_completa):
-                    layout[0][c]['value'] = primafila_completa[primafila_index]
-                    primafila_index += 1
-                else:
-                    layout[0][c]['value'] = 'V'
-
-            # Assegna altri banchi
-            student_index = 0
-            for r in range(2, num_righe * 2 - 1, 2):
-                for c in range(0, num_file * 2 - 1, 2):
-                    if student_index < len(studenti_rimanenti):
-                        layout[r][c]['value'] = studenti_rimanenti[student_index]
-                        student_index += 1
-                    else:
-                        layout[r][c]['value'] = 'V'
-
-            st.session_state.seating = layout
+            st.session_state.desks = desks
             st.session_state.num_studenti = num_studenti
             st.session_state.primafila_studenti = primafila_studenti
             st.session_state.num_file = num_file
@@ -109,153 +132,44 @@ if not st.session_state.layout_generato:
             st.session_state.layout_generato = True
             st.rerun()
 
-# Fase 2: Mostra layout e assegna posti
+# Fase 2: Mostra layout interattivo
 else:
     col1, col2, col3 = st.columns([2, 2, 1])
 
     with col1:
         if st.button("🎲 Assegna Posti Randomicamente", type="primary", use_container_width=True):
-            num_studenti = st.session_state.num_studenti
-            primafila_studenti = st.session_state.primafila_studenti
-            num_file = st.session_state.num_file
-            num_righe = st.session_state.num_righe
-
-            # Verifica ancora
-            if len(primafila_studenti) > num_file:
-                st.error(
-                    f"❌ Errore: ci sono {len(primafila_studenti)} studenti da mettere in prima fila ma solo {num_file} banchi disponibili in prima fila")
-            else:
-                # Crea lista di tutti i numeri di registro
-                tutti_studenti = [str(i) for i in range(1, num_studenti + 1)]
-
-                # Rimuovi gli studenti di prima fila dalla lista generale
-                studenti_rimanenti = [s for s in tutti_studenti if s not in primafila_studenti]
-
-                # Shuffle studenti rimanenti
-                random.shuffle(studenti_rimanenti)
-
-                # Copia layout
-                new_layout = [row[:] for row in st.session_state.seating]
-
-                # Assegna prima fila: mescola studenti obbligatori
-                primafila_shuffled = primafila_studenti.copy()
-                random.shuffle(primafila_shuffled)
-
-                # Aggiungi studenti normali per riempire la prima fila
-                posti_prima_fila = num_file
-                studenti_da_aggiungere = posti_prima_fila - len(primafila_shuffled)
-
-                if studenti_da_aggiungere > 0 and len(studenti_rimanenti) > 0:
-                    # Prendi studenti dalla lista rimanenti per riempire la prima fila
-                    extra_prima_fila = studenti_rimanenti[:studenti_da_aggiungere]
-                    primafila_completa = primafila_shuffled + extra_prima_fila
-                    random.shuffle(primafila_completa)
-                    # Rimuovi questi studenti dalla lista rimanenti
-                    studenti_rimanenti = studenti_rimanenti[studenti_da_aggiungere:]
-                else:
-                    primafila_completa = primafila_shuffled
-
-                # Assegna prima fila
-                primafila_index = 0
-                for c in range(0, num_file * 2 - 1, 2):
-                    if primafila_index < len(primafila_completa):
-                        new_layout[0][c]['value'] = primafila_completa[primafila_index]
-                        primafila_index += 1
-                    else:
-                        new_layout[0][c]['value'] = 'V'
-
-                # Assegna altri banchi
-                student_index = 0
-                for r in range(2, num_righe * 2 - 1, 2):
-                    for c in range(0, num_file * 2 - 1, 2):
-                        if student_index < len(studenti_rimanenti):
-                            new_layout[r][c]['value'] = studenti_rimanenti[student_index]
-                            student_index += 1
-                        else:
-                            new_layout[r][c]['value'] = 'V'
-
-                st.session_state.seating = new_layout
-                st.rerun()
+            # Ri-randomizza solo le etichette, mantieni le posizioni
+            st.session_state.desks = genera_assegnazione(
+                st.session_state.desks,
+                st.session_state.num_studenti,
+                st.session_state.primafila_studenti
+            )
+            st.rerun()
 
     with col2:
         if st.button("🔄 Ricomincia", use_container_width=True):
             st.session_state.layout_generato = False
-            st.session_state.seating = []
+            st.session_state.desks = []
             st.rerun()
 
     st.markdown("---")
-
-    # Mostra layout aula
     st.subheader("🎯 Disposizione Aula")
 
-    # Crea la visualizzazione dell'aula (invertita - dall'ultima riga alla prima)
-    html_output = "<div style='display: flex; justify-content: center;'><div>"
+    # Calcola altezza canvas in base al numero di righe
+    canvas_h = max(400, st.session_state.num_righe * 90 + 80)
 
-    # Inverti l'ordine delle righe per mostrare la prima fila in basso
-    for r in reversed(range(len(st.session_state.seating))):
-        row = st.session_state.seating[r]
-        html_output += "<div style='display: flex; gap: 5px; margin-bottom: 5px;'>"
-        for c, cell in enumerate(row):
-            if cell['type'] == 'desk':
-                value = cell['value'] if cell['value'] else '▢'
+    # Mostra il componente drag-and-drop
+    updated_positions = desk_editor(
+        desks=st.session_state.desks,
+        canvas_height=canvas_h,
+        key="desk_layout"
+    )
 
-                # Colore blu solo per studenti obbligatori in prima fila
-                is_special = value in st.session_state.primafila_studenti if hasattr(st.session_state,
-                                                                                     'primafila_studenti') else False
-
-                if is_special and value != 'V' and value != '▢':
-                    bg_color = '#dbeafe'
-                    border_color = '#3b82f6'
-                elif value and value != 'V' and value != '▢':
-                    bg_color = '#dcfce7'
-                    border_color = '#22c55e'
-                else:
-                    bg_color = '#f3f4f6'
-                    border_color = '#9ca3af'
-
-                # Banco vuoto
-                if value == 'V':
-                    bg_color = '#fef3c7'
-                    border_color = '#f59e0b'
-
-                html_output += f"""
-                    <div style='width: 50px; height: 50px; 
-                                background-color: {bg_color}; 
-                                border: 2px solid {border_color}; 
-                                border-radius: 6px; 
-                                display: flex; 
-                                align-items: center; 
-                                justify-content: center; 
-                                font-weight: bold; 
-                                font-size: 16px;
-                                box-shadow: 0 2px 4px rgba(0,0,0,0.1);'>
-                        {value}
-                    </div>
-                """
-            else:
-                html_output += "<div style='width: 50px; height: 50px;'></div>"
-        html_output += "</div>"
-
-    html_output += "</div></div>"
-
-    st.markdown(html_output, unsafe_allow_html=True)
-
-    # Lavagna in basso
-    st.markdown("""
-        <div style='background-color: #fef3c7; border: 3px solid #f59e0b; 
-                    padding: 15px; text-align: center; border-radius: 10px; 
-                    font-weight: bold; font-size: 20px; margin-top: 30px;'>
-            📋 LAVAGNA
-        </div>
-    """, unsafe_allow_html=True)
-
-    # Legenda
-    st.markdown("---")
-    st.markdown("### 📖 Legenda:")
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.markdown("🔵 **Blu** = Studenti obbligatori in prima fila")
-    with col2:
-        st.markdown("🟢 **Verde** = Studenti normali")
-    with col3:
-        st.markdown("🟡 **Giallo (V)** = Banco vuoto")
+    # Se il componente restituisce posizioni aggiornate, salvale
+    if updated_positions is not None:
+        for pos in updated_positions:
+            for desk in st.session_state.desks:
+                if desk['id'] == pos['id']:
+                    desk['x_pct'] = pos['x_pct']
+                    desk['y_pct'] = pos['y_pct']
+                    break

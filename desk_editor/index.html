@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+
+  .canvas {
+    position: relative;
+    width: 100%;
+    border: 2px solid #e5e7eb;
+    border-radius: 12px;
+    background: #fafafa;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .desk {
+    position: absolute;
+    width: clamp(48px, 10vw, 70px);
+    height: clamp(32px, 6vw, 45px);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: clamp(12px, 2.5vw, 16px);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    border: 2px solid;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: box-shadow 0.15s, transform 0.15s;
+    z-index: 1;
+    /* Center the desk on its coordinate point */
+    transform: translate(-50%, -50%);
+  }
+  .desk:active, .desk.dragging {
+    cursor: grabbing;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.25);
+    transform: translate(-50%, -50%) scale(1.08);
+    z-index: 100;
+  }
+
+  .desk.front_row { background-color: #dbeafe; border-color: #3b82f6; }
+  .desk.normal    { background-color: #dcfce7; border-color: #22c55e; }
+  .desk.empty     { background-color: #fef3c7; border-color: #f59e0b; }
+
+  .lavagna {
+    position: absolute;
+    bottom: 8px;
+    left: 25%;
+    width: 50%;
+    background-color: #fef3c7;
+    border: 3px solid #f59e0b;
+    padding: clamp(6px, 1.5vw, 12px);
+    text-align: center;
+    border-radius: 10px;
+    font-weight: bold;
+    font-size: clamp(13px, 2.5vw, 18px);
+    z-index: 0;
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 10px 4px;
+    font-size: 13px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .legend-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 2px solid;
+  }
+  .legend-dot.front_row { background-color: #dbeafe; border-color: #3b82f6; }
+  .legend-dot.normal    { background-color: #dcfce7; border-color: #22c55e; }
+  .legend-dot.empty     { background-color: #fef3c7; border-color: #f59e0b; }
+
+  .hint {
+    text-align: center;
+    color: #9ca3af;
+    font-size: 12px;
+    padding: 4px 0 2px 0;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+
+<div class="hint">✋ Trascina i banchi per personalizzare la piantina</div>
+<div class="canvas" id="canvas">
+  <div class="lavagna">📋 LAVAGNA</div>
+</div>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot front_row"></div> Prima fila (obbligatorio)</div>
+  <div class="legend-item"><div class="legend-dot normal"></div> Studente normale</div>
+  <div class="legend-item"><div class="legend-dot empty"></div> Banco vuoto (V)</div>
+</div>
+
+<script>
+// ── Streamlit Component Messaging ─────────────────────────────────────
+
+function sendMessageToStreamlit(type, data) {
+  const outData = Object.assign({ isStreamlitMessage: true, type: type }, data);
+  window.parent.postMessage(outData, "*");
+}
+
+function setComponentValue(value) {
+  sendMessageToStreamlit("streamlit:setComponentValue", { value: value });
+}
+
+function setFrameHeight(height) {
+  sendMessageToStreamlit("streamlit:setFrameHeight", { height: height });
+}
+
+// ── State ─────────────────────────────────────────────────────────────
+
+let desks = [];
+let canvasHeight = 500;
+const canvas = document.getElementById("canvas");
+
+// ── Rendering ─────────────────────────────────────────────────────────
+
+function render() {
+  // Remove existing desk elements
+  canvas.querySelectorAll(".desk").forEach(el => el.remove());
+
+  canvas.style.height = canvasHeight + "px";
+
+  desks.forEach(desk => {
+    const el = document.createElement("div");
+    el.className = "desk " + desk.color_type;
+    el.textContent = desk.label;
+    el.dataset.id = desk.id;
+    // Position using percentage
+    el.style.left = desk.x_pct + "%";
+    el.style.top = desk.y_pct + "%";
+    canvas.appendChild(el);
+    makeDraggable(el);
+  });
+
+  updateFrameHeight();
+}
+
+function updateFrameHeight() {
+  setTimeout(() => {
+    setFrameHeight(document.body.scrollHeight + 10);
+  }, 50);
+}
+
+// ── Drag & Drop ───────────────────────────────────────────────────────
+
+function makeDraggable(el) {
+  let startX, startY, startLeft, startTop;
+  let isDragging = false;
+
+  function onStart(clientX, clientY) {
+    isDragging = true;
+    el.classList.add("dragging");
+
+    const rect = canvas.getBoundingClientRect();
+    startX = clientX;
+    startY = clientY;
+    startLeft = parseFloat(el.style.left);
+    startTop = parseFloat(el.style.top);
+  }
+
+  function onMove(clientX, clientY) {
+    if (!isDragging) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const canvasW = rect.width;
+    const canvasH = rect.height;
+
+    // Convert pixel delta to percentage
+    const dx = ((clientX - startX) / canvasW) * 100;
+    const dy = ((clientY - startY) / canvasH) * 100;
+
+    let newLeft = startLeft + dx;
+    let newTop = startTop + dy;
+
+    // Clamp to canvas boundaries (with some margin for desk size)
+    newLeft = Math.max(3, Math.min(97, newLeft));
+    newTop = Math.max(3, Math.min(87, newTop));  // leave room for lavagna
+
+    el.style.left = newLeft + "%";
+    el.style.top = newTop + "%";
+  }
+
+  function onEnd() {
+    if (!isDragging) return;
+    isDragging = false;
+    el.classList.remove("dragging");
+
+    // Update desk data
+    const deskId = parseInt(el.dataset.id);
+    const desk = desks.find(d => d.id === deskId);
+    if (desk) {
+      desk.x_pct = parseFloat(el.style.left);
+      desk.y_pct = parseFloat(el.style.top);
+    }
+
+    // Send updated positions to Streamlit
+    const positions = desks.map(d => ({
+      id: d.id,
+      x_pct: d.x_pct,
+      y_pct: d.y_pct
+    }));
+    setComponentValue(positions);
+  }
+
+  // Mouse events
+  el.addEventListener("mousedown", e => {
+    e.preventDefault();
+    onStart(e.clientX, e.clientY);
+
+    function mouseMove(e) { onMove(e.clientX, e.clientY); }
+    function mouseUp(e) {
+      onEnd();
+      document.removeEventListener("mousemove", mouseMove);
+      document.removeEventListener("mouseup", mouseUp);
+    }
+    document.addEventListener("mousemove", mouseMove);
+    document.addEventListener("mouseup", mouseUp);
+  });
+
+  // Touch events
+  el.addEventListener("touchstart", e => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    onStart(touch.clientX, touch.clientY);
+
+    function touchMove(e) {
+      e.preventDefault();
+      const touch = e.touches[0];
+      onMove(touch.clientX, touch.clientY);
+    }
+    function touchEnd(e) {
+      onEnd();
+      el.removeEventListener("touchmove", touchMove);
+      el.removeEventListener("touchend", touchEnd);
+    }
+    el.addEventListener("touchmove", touchMove, { passive: false });
+    el.addEventListener("touchend", touchEnd);
+  }, { passive: false });
+}
+
+// ── Streamlit Integration ─────────────────────────────────────────────
+
+window.addEventListener("message", (event) => {
+  if (event.data.type !== "streamlit:render") return;
+
+  const args = event.data.args;
+  if (args.canvas_height) {
+    canvasHeight = args.canvas_height;
+  }
+
+  if (args.desks) {
+    const incoming = args.desks;
+
+    if (desks.length === 0) {
+      // First render — accept everything
+      desks = JSON.parse(JSON.stringify(incoming));
+    } else {
+      // Check if labels or structure changed (randomization or new layout)
+      const structureChanged =
+        incoming.length !== desks.length ||
+        incoming.some((d, i) =>
+          d.id !== desks[i].id ||
+          d.label !== desks[i].label ||
+          d.color_type !== desks[i].color_type
+        );
+
+      if (structureChanged) {
+        // Labels changed (randomization) or new layout — accept all data including positions
+        desks = JSON.parse(JSON.stringify(incoming));
+      }
+      // Otherwise: same labels, stale rerender after drag — keep local positions
+    }
+  }
+
+  render();
+});
+
+// Signal that the component is ready
+sendMessageToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+setFrameHeight(200); // initial height
+</script>
+</body>
+</html>
