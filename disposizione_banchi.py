@@ -19,43 +19,30 @@ def genera_assegnazione(desks, num_studenti, primafila_studenti):
     """
     Assegna studenti ai banchi in modo casuale.
     Mantiene le posizioni dei banchi, cambia solo le etichette.
-    Gli studenti obbligatori in prima fila vanno ai banchi con is_front_row=True.
+    Solo gli studenti specificati vanno ai banchi is_front_row=True.
+    Tutti gli altri vengono distribuiti casualmente nei restanti banchi.
     """
-    # Conta banchi front_row e non
     front_desks = [d for d in desks if d['is_front_row']]
     other_desks = [d for d in desks if not d['is_front_row']]
 
-    # Crea lista studenti
+    # Studenti non in prima fila = tutti tranne quelli obbligatori
     tutti_studenti = [str(i) for i in range(1, num_studenti + 1)]
     studenti_rimanenti = [s for s in tutti_studenti if s not in primafila_studenti]
     random.shuffle(studenti_rimanenti)
 
-    # Prepara prima fila
+    # Assegna solo gli studenti obbligatori ai banchi di prima fila
     primafila_shuffled = primafila_studenti.copy()
     random.shuffle(primafila_shuffled)
 
-    # Riempi i banchi di prima fila
-    posti_prima_fila = len(front_desks)
-    studenti_da_aggiungere = posti_prima_fila - len(primafila_shuffled)
-
-    if studenti_da_aggiungere > 0 and len(studenti_rimanenti) > 0:
-        extra = studenti_rimanenti[:studenti_da_aggiungere]
-        primafila_completa = primafila_shuffled + extra
-        random.shuffle(primafila_completa)
-        studenti_rimanenti = studenti_rimanenti[studenti_da_aggiungere:]
-    else:
-        primafila_completa = primafila_shuffled
-
-    # Assegna etichette ai banchi di prima fila
     for i, desk in enumerate(front_desks):
-        if i < len(primafila_completa):
-            desk['label'] = primafila_completa[i]
+        if i < len(primafila_shuffled):
+            desk['label'] = primafila_shuffled[i]
             desk['color_type'] = 'front_row'
         else:
             desk['label'] = 'V'
             desk['color_type'] = 'empty'
 
-    # Assegna etichette agli altri banchi
+    # Assegna tutti gli altri studenti casualmente ai restanti banchi
     for i, desk in enumerate(other_desks):
         if i < len(studenti_rimanenti):
             desk['label'] = studenti_rimanenti[i]
@@ -70,6 +57,8 @@ def genera_assegnazione(desks, num_studenti, primafila_studenti):
 # Fase 1: Input parametri
 if not st.session_state.layout_generato:
     st.subheader("📝 Inserisci i parametri della classe")
+    st.caption("Configura il numero di studenti, la griglia di banchi e, se necessario, "
+               "indica quali studenti devono stare in prima fila (usa i numeri di registro separati da virgola).")
 
     col1, col2 = st.columns(2)
 
@@ -84,7 +73,9 @@ if not st.session_state.layout_generato:
         num_file = st.number_input("Numero di file (colonne)", min_value=1, value=5, step=1)
         num_righe = st.number_input("Numero di righe", min_value=1, value=5, step=1)
 
-    if st.button("▶️ Genera Layout Aula", type="primary", use_container_width=True):
+    st.markdown("")
+    if st.button("▶️ Genera Layout Aula", type="primary", use_container_width=True,
+                 help="Genera la piantina dell'aula con i parametri inseriti sopra"):
         # Parse prima fila
         if primafila_input.strip():
             primafila_studenti = [s.strip() for s in primafila_input.split(',') if s.strip()]
@@ -109,7 +100,8 @@ if not st.session_state.layout_generato:
                     x_pct = margin + (c / max(num_file - 1, 1)) * usable_w if num_file > 1 else 50
                     # y invertita: riga 0 (prima fila) va in basso (y alto), ultima riga va in alto (y basso)
                     y_pct = margin + ((num_righe - 1 - r) / max(num_righe - 1, 1)) * usable_h if num_righe > 1 else 40
-                    is_front_row = (r == 0)  # riga 0 = prima fila (vicina alla lavagna)
+                    # Solo i banchi necessari per gli studenti obbligatori sono "prima fila"
+                    is_front_row = (r == 0) and (c < len(primafila_studenti))
 
                     desks.append({
                         'id': desk_id,
@@ -134,10 +126,15 @@ if not st.session_state.layout_generato:
 
 # Fase 2: Mostra layout interattivo
 else:
+    st.caption("**Trascina i banchi** per personalizzare la piantina della classe. "
+               "Premi **🎲 Assegna Posti** per rimescolare i numeri mantenendo la disposizione dei banchi. "
+               "Premi **🔄 Ricomincia** per tornare alla schermata iniziale.")
+
     col1, col2, col3 = st.columns([2, 2, 1])
 
     with col1:
-        if st.button("🎲 Assegna Posti Randomicamente", type="primary", use_container_width=True):
+        if st.button("🎲 Assegna Posti Randomicamente", type="primary", use_container_width=True,
+                     help="Rimescola solo i numeri degli studenti — la piantina resta invariata"):
             # Ri-randomizza solo le etichette, mantieni le posizioni
             st.session_state.desks = genera_assegnazione(
                 st.session_state.desks,
@@ -147,7 +144,8 @@ else:
             st.rerun()
 
     with col2:
-        if st.button("🔄 Ricomincia", use_container_width=True):
+        if st.button("🔄 Ricomincia", use_container_width=True,
+                     help="Torna alla schermata iniziale per modificare i parametri"):
             st.session_state.layout_generato = False
             st.session_state.desks = []
             st.rerun()
